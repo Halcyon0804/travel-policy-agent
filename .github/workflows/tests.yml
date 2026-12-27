@@ -18,4 +18,11 @@ jobs:
       - name: Container health check
         run: |
           docker run -d -p 127.0.0.1:8770:8770 --name travel travel-policy-agent
-          curl -fsS --retry 8 --retry-connrefused --retry-delay 2 http://127.0.0.1:8770/api/health
+          base=http://127.0.0.1:8770
+          # Docker can accept TCP connections before Uvicorn finishes loading the graph.
+          curl -fsS --max-time 4 --retry 12 --retry-all-errors --retry-delay 2 "$base/api/health"
+          curl -fsS -H 'Content-Type: application/json' -d '{"question":"2026-09-30 北京 专员 3天 预算"}' "$base/api/chat" |
+            python -c 'import json, sys; r=json.load(sys.stdin); assert r["verified"] and r["trip"]["options"][0]["total"] == 1075'
+      - name: Inspect container on failure
+        if: failure()
+        run: docker logs --tail 60 travel

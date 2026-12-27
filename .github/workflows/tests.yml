@@ -1,0 +1,21 @@
+name: offline-tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v test_agent test_web
+      - run: python evaluate.py
+      - run: docker build -t travel-policy-agent .
+      - name: Container health check
+        run: |
+          docker run -d -p 127.0.0.1:8770:8770 --name travel travel-policy-agent
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 2 http://127.0.0.1:8770/api/health

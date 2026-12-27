@@ -11,6 +11,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from policy import Index, ollama, parse_pdf, sample
+from planner import planner, summarize, TRIP, ISO
+from router import select_tool, deepseek
 
 
 class State(TypedDict, total=False):
@@ -21,6 +23,9 @@ class State(TypedDict, total=False):
     evidence: dict
     mode: str
     verified: bool
+    workflow: str
+    routing: str
+    trip: dict
 
 
 LABELS = {"day":"出差日期（YYYY-MM-DD）", "city":"城市", "role":"职级", "fee":"费用类型"}
@@ -38,8 +43,34 @@ def validate(payload, evidence):
             and payload["amount"] == evidence["amount"])
 
 
-def build(index, saver, model=None):
+def build(index, saver, model=None, router_model=None):
     choices = {key: sorted({getattr(c,key) for c in index.rows}) for key in ("city","role","fee")}
+    plan_graph = planner(index)
+
+    def dispatch(state):
+        q = state["question"].strip()
+        workflow = "plan_trip" if TRIP.search(q) or len(ISO.findall(q)) == 2 else "lookup_limit"
+        routing = "rules"
+        if router_model and q not in ("/reset", "/help", "帮助", "你好"):
+            try:
+                selected = select_tool(q, router_model)
+                # 明确的多日查询不能退化成单日限额；工具没有写操作。
+                if selected == "lookup_limit" and workflow == "plan_trip":
+                    raise ValueError("工具与多日请求不符")
+                workflow = selected
+                routing = "deepseek" if router_model.startswith("deepseek/") else "ollama"
+            except (ValueError, OSError, KeyError, TypeError, IndexError):
+                routing = "rule-fallback"
+        return {"workflow":workflow,"routing":routing,"trip":{},"verified":False,
+                "evidence":{}, "answer":"", "mode":""}
+
+    def plan(state):
+        trip = plan_graph.invoke({"question":state["question"]})
+        trip.pop("question", None)
+        ok = not trip.get("error")
+        slots = {"city":trip["city"], "role":trip["role"], "day":trip["start"]} if ok else {}
+        return {"trip":trip if ok else {}, "answer":summarize(trip), "route":"plan",
+                "mode":"daily-rules", "verified":ok, "slots":slots}
 
     def route(state):
         q = state["question"].strip()
@@ -112,9 +143,13 @@ def build(index, saver, model=None):
             prompt = ("提取下方条款的日限额和引用编号，仅输出 JSON 对象，字段为整数 amount 和字符串 citation。"
                       + json.dumps({"text":ev["text"],"citation":ev["citation"]},ensure_ascii=False))
             try:
-                raw = ollama("generate",{"model":model,"stream":False,"format":"json","prompt":prompt})
-                payload = json.loads(raw["response"])
-            except (ValueError, TypeError, OSError, KeyError):
+                if model.startswith("deepseek/"):
+                    raw = deepseek(model, [{"role":"user","content":prompt}],
+                                   response_format={"type":"json_object"})["content"]
+                else:
+                    raw = ollama("generate",{"model":model,"stream":False,"format":"json","prompt":prompt})["response"]
+                payload = json.loads(raw)
+            except (ValueError, TypeError, OSError, KeyError, IndexError):
                 return {"answer":"模型未返回有效结果，请核对原文。"}
         if not validate(payload, ev):
             return {"answer":"模型返回的金额或引用与条款不符，请人工核对。"}
@@ -128,11 +163,16 @@ def build(index, saver, model=None):
         return {"answer": state["answer"] + verdict}
 
     graph = StateGraph(State)
+    graph.add_node("dispatch", dispatch)
+    graph.add_node("plan_trip", plan)
     graph.add_node("route", route)
     graph.add_node("retrieve", retrieve)
     graph.add_node("answer", answer)
     graph.add_node("compare", compare)
-    graph.add_edge(START, "route")
+    graph.add_edge(START, "dispatch")
+    graph.add_conditional_edges("dispatch", lambda s:s["workflow"],
+                                {"lookup_limit":"route","plan_trip":"plan_trip"})
+    graph.add_edge("plan_trip", END)
     graph.add_conditional_edges("route", lambda s:s["route"],
                                 {"search":"retrieve","clarify":END,"stop":END})
     graph.add_conditional_edges("retrieve", lambda s:bool(s["evidence"]), {True:"answer",False:END})
@@ -149,6 +189,7 @@ def main():
     parser.add_argument("--pdf", nargs=2, action="append", metavar=("EFFECTIVE", "PATH"))
     parser.add_argument("--embed", help="本地 Ollama 嵌入模型名")
     parser.add_argument("--model", help="本地 Ollama 生成模型名")
+    parser.add_argument("--router", help="使用支持工具调用的 Ollama 模型做意图路由")
     args = parser.parse_args()
     rows = ([c for v,path in args.pdf for c in parse_pdf(path, v)] if args.pdf else sample())
     index = Index(rows,args.embed,"vectors.sqlite")
@@ -157,11 +198,13 @@ def main():
     if not args.pdf:
         print("当前使用虚构的差旅制度样例。")
     with SqliteSaver.from_conn_string("sessions.sqlite" if args.thread else ":memory:") as saver:
-        app = build(index,saver,args.model)
+        app = build(index,saver,args.model,args.router)
         for q in args.questions or ["2026-09-30 专员去北京，住宿每天能报多少？","那2026-10-01呢？","那交通呢？"]:
             result = app.invoke({"question":q},config)
             print("问", q)
             print("答", result["answer"], "(" + (result["mode"] or result["route"]) + ")")
+            for item in result["trip"].get("lines", []):
+                print(item["day"], item["fee"], item["amount"], "元", item["citation"])
 
 
 if __name__ == "__main__":

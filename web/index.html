@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>行程簿 · 差旅政策助手</title>
+<link rel="stylesheet" href="/web/style.css">
+<script defer src="/web/vue.global.prod.js"></script>
+<script defer src="/web/app.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+<header><nav><div class="brand"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#136453"/><path d="M7 23 32 9 21 33 18 23 7 23ZM18 23 32 9" stroke="white" stroke-width="2" stroke-linejoin="round"/></svg>行程簿</div><span>差旅政策助手</span>
+<a href="/docs" target="_blank">API 文档 ↗</a></nav></header>
+<main>
+<div class="intro"><div><small>TRAVEL POLICY　/　01</small><h1>出发前，算好这笔账。</h1></div><span class="tag">示例制度 · 虚构金额</span></div>
+<div class="layout">
+<article class="chat">
+  <div class="bar"><h2>差旅咨询</h2><button :disabled="busy" @click="clear">＋ 新会话</button></div>
+  <div class="messages" ref="feed" aria-live="polite">
+    <div v-if="!history.length" class="empty">填写日期、城市、职级和费用类型，或点击下方示例开始。</div>
+    <section v-for="(row,i) in history" :key="i">
+      <div class="user">{{row.q}}</div>
+      <div v-if="row.r" class="reply">
+        <b>{{row.r.trip.options ? '行程预算' : row.r.verified ? '条款已核对' : '查询提示'}}</b>
+        <p>{{row.r.answer}}</p>
+        <div v-if="row.r.trip.options" class="options">
+          <div v-for="o in row.r.trip.options" :key="o.name">{{o.name}}<strong>¥ {{o.total.toLocaleString()}}</strong><span>住宿 {{o.lodging}} · 交通 {{o.transit}}</span></div>
+        </div>
+        <div class="meta">{{row.r.ms}} ms　·　{{row.r.trace.length}} 个节点 <button @click="selected=i">{{selected===i?'正在查看依据':'查看依据 →'}}</button></div>
+      </div>
+      <p v-else-if="row.error" class="err">{{row.error}}</p>
+      <p v-else>{{progress}}…</p>
+    </section>
+  </div>
+  <div class="prompts"><button v-for="ex in examples" :disabled="busy" @click="ask(ex[1])">{{ex[0]}}</button></div>
+  <form @submit.prevent="ask(question)">
+    <textarea rows="2" maxlength="400" aria-label="请输入差旅问题" v-model="question" :disabled="busy" @keydown.enter.exact="submitKey" placeholder="例如 2026-10-01 郑州 经理 住宿费 450元，超标吗？"></textarea>
+    <button class="send" :disabled="busy||!question.trim()">{{busy?'查询中':'发送 ↑'}}</button>
+  </form>
+</article>
+<aside>
+  <article>
+    <div class="bar"><h2>{{lines.length>1?'逐日核算':'政策依据'}}</h2><span v-if="lines.length">{{lines.length}} 条</span></div>
+    <div v-if="!lines.length" class="muted">完成查询后，可在此核对条款版本和出处。</div>
+    <div class="sources">
+      <details v-for="(r,i) in lines" :key="r.citation+i" :open="lines.length===1">
+        <summary><span>{{r.day||current.slots.day}}　{{r.fee||current.slots.fee}}</span><b>¥ {{r.amount}}</b></summary>
+        <p>{{r.text}}</p><small>{{r.version}} 生效 · 第 {{r.citation.split('/p')[1].split('@')[0]}} 页</small>
+      </details>
+    </div>
+    <p class="note">住宿按晚、交通按天。节约目标按每晚住宿限额的八成估算，不含城际车票。</p>
+  </article>
+  <article>
+    <h2>执行记录</h2>
+    <p class="muted" v-if="!current">暂无记录</p>
+    <template v-else>
+      <div v-for="s in current.trace" :key="s.node" class="step"><i></i>{{s.label}}<span>{{s.ms}} ms</span></div>
+      <p class="note">{{routing}} · {{current.mode||'无需检索'}}</p>
+    </template>
+  </article>
+</aside></div>
+<footer>演示范围　北京 / 郑州 / 武汉　·　专员 / 经理　·　住宿 / 交通 <span>仅供演示，请勿填写个人敏感信息</span></footer>
+</main></div>
+</body></html>

@@ -9,57 +9,123 @@
 <script defer src="/web/app.js"></script>
 </head>
 <body>
+<svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="plane" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M1 13 31 2 20 31l-6-12L27 6 11 16zm10 6 2 4-3 4z"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16H3V5a2 2 0 0 1 2-2h11v1"/></symbol>
+  <symbol id="print" viewBox="0 0 24 24"><path d="M6 8V3h12v5m0 9h3V8H3v9h3M6 14h12v7H6zM17 11h1"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+</svg>
 <div id="app" v-cloak>
-<header><nav><div class="brand"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#136453"/><path d="M7 23 32 9 21 33 18 23 7 23ZM18 23 32 9" stroke="white" stroke-width="2" stroke-linejoin="round"/></svg>行程簿</div><span>差旅政策助手</span>
-<a href="/docs" target="_blank">API 文档 ↗</a></nav></header>
+<header>
+  <nav>
+    <div class="brand"><svg><use href="#plane"/></svg>行程簿</div>
+    <span class="sub">差旅政策助手</span>
+    <button @click="$refs.guide.showModal()"><svg><use href="#book"/></svg>制度说明</button>
+    <a href="/docs" target="_blank" rel="noopener">API 文档 <svg><path d="M4 13 13 4M5 4h8v8"/></svg></a>
+  </nav>
+</header>
 <main>
-<div class="intro"><div><small>TRAVEL POLICY　/　01</small><h1>出发前，算好这笔账。</h1></div><span class="tag">示例制度 · 虚构金额</span></div>
-<div class="layout">
-<article class="chat">
-  <div class="bar"><h2>差旅咨询</h2><button :disabled="busy" @click="clear">＋ 新会话</button></div>
-  <div class="messages" ref="feed" aria-live="polite">
-    <div v-if="!history.length" class="empty">填写日期、城市、职级和费用类型，或点击下方示例开始。</div>
-    <section v-for="(row,i) in history" :key="i">
-      <div class="user">{{row.q}}</div>
-      <div v-if="row.r" class="reply">
-        <b>{{row.r.trip.options ? '行程预算' : row.r.verified ? '条款已核对' : '查询提示'}}</b>
-        <p>{{row.r.answer}}</p>
-        <div v-if="row.r.trip.options" class="options">
-          <div v-for="o in row.r.trip.options" :key="o.name">{{o.name}}<strong>¥ {{o.total.toLocaleString()}}</strong><span>住宿 {{o.lodging}} · 交通 {{o.transit}}</span></div>
-        </div>
-        <div class="meta">{{row.r.ms}} ms　·　{{row.r.trace.length}} 个节点 <button @click="selected=i">{{selected===i?'正在查看依据':'查看依据 →'}}</button></div>
-      </div>
-      <p v-else-if="row.error" class="err">{{row.error}}</p>
-      <p v-else>{{progress}}…</p>
-    </section>
-  </div>
-  <div class="prompts"><button v-for="ex in examples" :disabled="busy" @click="ask(ex[1])">{{ex[0]}}</button></div>
-  <form @submit.prevent="ask(question)">
-    <textarea rows="2" maxlength="400" aria-label="请输入差旅问题" v-model="question" :disabled="busy" @keydown.enter.exact="submitKey" placeholder="例如 2026-10-01 郑州 经理 住宿费 450元，超标吗？"></textarea>
-    <button class="send" :disabled="busy||!question.trim()">{{busy?'查询中':'发送 ↑'}}</button>
-  </form>
-</article>
-<aside>
-  <article>
-    <div class="bar"><h2>{{lines.length>1?'逐日核算':'政策依据'}}</h2><span v-if="lines.length">{{lines.length}} 条</span></div>
-    <div v-if="!lines.length" class="muted">完成查询后，可在此核对条款版本和出处。</div>
-    <div class="sources">
-      <details v-for="(r,i) in lines" :key="r.citation+i" :open="lines.length===1">
-        <summary><span>{{r.day||current.slots.day}}　{{r.fee||current.slots.fee}}</span><b>¥ {{r.amount}}</b></summary>
-        <p>{{r.text}}</p><small>{{r.version}} 生效 · 第 {{r.citation.split('/p')[1].split('@')[0]}} 页</small>
-      </details>
+  <section class="chat" aria-label="差旅咨询">
+    <div class="bar">
+      <h1>差旅咨询</h1>
+      <button :disabled="busy" @click="clear"><svg><path d="M8 2v12M2 8h12"/></svg>新会话</button>
     </div>
-    <p class="note">住宿按晚、交通按天。节约目标按每晚住宿限额的八成估算，不含城际车票。</p>
-  </article>
-  <article>
-    <h2>执行记录</h2>
-    <p class="muted" v-if="!current">暂无记录</p>
-    <template v-else>
-      <div v-for="s in current.trace" :key="s.node" class="step"><i></i>{{s.label}}<span>{{s.ms}} ms</span></div>
-      <p class="note">{{routing}} · {{current.mode||'无需检索'}}</p>
-    </template>
-  </article>
-</aside></div>
-<footer>演示范围　北京 / 郑州 / 武汉　·　专员 / 经理　·　住宿 / 交通 <span>仅供演示，请勿填写个人敏感信息</span></footer>
-</main></div>
+    <div class="messages" ref="feed" aria-live="polite">
+      <div v-if="!history.length" class="empty">
+        <h2>想查哪一笔费用？</h2><p>输入日期、城市、职级和费用类型，或试试下方示例。</p>
+        <button v-for="ex in examples.slice(0,3)" @click="ask(ex[1])">{{ex[1]}} <svg><use href="#arrow"/></svg></button>
+      </div>
+      <article v-for="(row,i) in history" :key="i">
+        <div class="user">{{row.q}}</div>
+        <h3><svg><use href="#plane"/></svg>行程簿</h3>
+        <template v-if="row.r">
+          <template v-if="row.r.trip.options">
+            <p v-if="row.r.trip.days===1">当天往返，只计市内交通，上限为 <b>{{money(row.r.trip.options[0].transit)}} 元</b>。</p>
+            <p v-else>这趟出差的预算上限是 <b>{{money(row.r.trip.options[0].total)}} 元</b>，其中住宿 {{money(row.r.trip.options[0].lodging)}} 元，市内交通 {{money(row.r.trip.options[0].transit)}} 元。</p>
+            <p v-if="row.adjustment">{{row.adjustment}}</p>
+          </template>
+          <p v-else>{{row.r.answer.replace(/依据：.*?\]。/,'')}}</p>
+          <button v-if="row.r.verified" class="view" :aria-current="selected===i" @click="select(i,true)">
+            <svg><use href="#file"/></svg>{{titleOf(row.r)}}<svg><use href="#arrow"/></svg>
+          </button>
+          <details class="trace">
+            <summary>执行记录 <svg><use href="#down"/></svg></summary>
+            <p>{{routing(row.r)}} · {{row.r.mode || '无需检索'}} · {{row.r.ms}} ms</p>
+            <div v-for="s in row.r.trace" :key="s.node">{{s.label}} <span>{{s.ms}} ms</span></div>
+          </details>
+        </template>
+        <p v-else-if="row.error" class="err">{{row.error}}</p>
+        <p v-else>{{progress}}…</p>
+      </article>
+    </div>
+    <div class="composer">
+      <div class="prompts">
+        <button v-for="(ex,i) in examples" v-show="i!==3 || thread" :disabled="busy" :title="ex[1]" @click="ask(ex[1])">{{ex[0]}}</button>
+      </div>
+      <form @submit.prevent="ask(question)">
+        <textarea ref="input" rows="2" maxlength="400" aria-label="请输入差旅问题" v-model="question" :disabled="busy" @keydown.enter.exact="submitKey" placeholder="例如 2026-10-01 郑州经理住宿费 450 元，超标吗？"></textarea>
+        <div class="bar"><small>Enter 发送，Shift + Enter 换行</small>
+          <button class="send" :disabled="busy||!question.trim()">{{busy?'查询中':'发送'}}<svg><path d="M8 14V2m-5 5 5-5 5 5"/></svg></button>
+        </div>
+      </form>
+    </div>
+  </section>
+  <section class="sheet" ref="sheet" tabindex="-1" aria-label="核算明细">
+    <div class="bar">
+      <h2>{{plan?'预算明细':'政策依据'}}</h2>
+      <div v-if="current?.verified" class="actions">
+        <button @click="copySheet"><svg><use href="#copy"/></svg>{{copyStatus||'复制'}}</button>
+        <button @click="printSheet"><svg><use href="#print"/></svg>打印</button>
+      </div>
+    </div>
+    <div v-if="!current?.verified" class="waiting">
+      <svg><use href="#file"/></svg><h2>{{busy?'正在核算…':'暂无核算结果'}}</h2>
+      <p>查询完成后，这里会显示费用明细和适用条款。</p>
+    </div>
+    <div v-else class="paper" :key="'result-'+selected">
+      <div class="heading">
+        <img src="/web/skyline.svg" alt="">
+        <h2>{{titleOf(current)}}</h2>
+        <p>{{current.slots.role}}<span v-if="plan"> · {{current.trip.days===1?'当天往返':current.trip.days+' 天 '+(current.trip.days-1)+' 晚'}}</span></p>
+        <p>{{period}}</p>
+      </div>
+      <template v-if="plan">
+        <div class="switch" v-if="current.trip.options.length>1">
+          <button v-for="(o,i) in current.trip.options" :key="i" :aria-pressed="option===i" @click="option=i">{{o.name}}<b>¥{{money(o.total)}}</b></button>
+        </div>
+        <div class="ledger">
+          <div class="columns legend"><span>日期</span><span>住宿</span><span>市内交通</span><span>小计</span></div>
+          <details v-for="d in days" :key="d.date">
+            <summary class="columns" :aria-label="d.date+'，核对条款'">
+              <span>{{shortDate(d.date)}}</span><span>{{d.lodging===null?'—':d.lodging}}</span><span>{{d.transit}}</span><b>{{money(d.lodging+d.transit)}}</b><svg><use href="#down"/></svg>
+            </summary>
+            <div class="clause" v-for="line in d.lines" :key="line.citation">
+              {{line.text}}<small>{{line.version}} 生效 · 第 {{line.citation.split('/p')[1].split('@')[0]}} 页</small>
+            </div>
+          </details>
+          <div class="columns total"><b>合计</b><span>{{money(plan.lodging)}}</span><span>{{money(plan.transit)}}</span><b>¥{{money(plan.total)}}</b></div>
+        </div>
+        <p class="note" ref="note">{{option?'住宿按每晚限额的 80% 向下取整，市内交通按日限额计算':'住宿按晚、市内交通按天计算'}}，不含城际车票。</p>
+        <p class="note">展开日期可查看当天适用的制度条款。</p>
+      </template>
+      <template v-else>
+        <div class="line">每日限额<b>¥{{money(current.evidence.amount)}}</b></div>
+        <div class="line" v-if="current.slots.expense">实际支出<b>¥{{current.slots.expense}}</b></div>
+        <p v-if="current.slots.expense" class="verdict">{{current.answer.split(']。').at(-1)}}</p>
+        <div class="clause">{{current.evidence.text}}<small>{{current.evidence.version}} 生效 · 第 {{current.evidence.page}} 页</small></div>
+      </template>
+      <div class="stamp">示例制度 · 金额仅供演示</div>
+    </div>
+  </section>
+</main>
+<dialog ref="guide" aria-labelledby="guide-title">
+  <div class="bar"><h2 id="guide-title">制度说明</h2><button @click="$refs.guide.close()" aria-label="关闭"><svg><path d="m3 3 10 10m0-10L3 13"/></svg></button></div>
+  <p>仅供演示，金额为虚构数据。请勿输入个人敏感信息。</p>
+  <p>可查询北京、郑州、武汉的专员与经理住宿及市内交通标准。两版制度分别于 2026 年 1 月 1 日、10 月 1 日生效，每天匹配当日有效版本。</p>
+  <p>预算支持单人、单城、连续 1 至 31 天。请用 YYYY-MM-DD 格式输入出发日期。单笔费用核对时请注明金额和单位“元”。</p>
+</dialog>
+</div>
 </body></html>

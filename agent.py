@@ -57,6 +57,9 @@ def build(index, saver, model=None, router_model=None):
                 # 明确的多日查询不能退化成单日限额；工具没有写操作。
                 if selected == "lookup_limit" and workflow == "plan_trip":
                     raise ValueError("工具与多日请求不符")
+                # 单日期且无天数时，预算子图无法执行，保留原本的单日查询或追问。
+                if selected == "plan_trip" and workflow == "lookup_limit" and not re.search(r"\d+\s*天", q):
+                    raise ValueError("缺少行程范围")
                 workflow = selected
                 routing = "deepseek" if router_model.startswith("deepseek/") else "ollama"
             except (ValueError, OSError, KeyError, TypeError, IndexError):

@@ -1,6 +1,8 @@
 import json
+import importlib.util
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -12,6 +14,11 @@ from server import create_app
 
 PLAN = "2026-09-30 北京 专员 3天 预算"
 SINGLE = "2026-09-30 北京 专员 住宿"
+
+spec = importlib.util.spec_from_file_location(
+    "expense_check", Path(__file__).parent / "skills/travel-expense-check/scripts/check.py")
+expense_check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(expense_check)
 
 
 class WebTests(unittest.TestCase):
@@ -30,6 +37,26 @@ class WebTests(unittest.TestCase):
     def test_sample_and_home(self):
         self.assertTrue(self.client.get("/api/health").json()["sample"])
         self.assertIn("行程簿",self.client.get("/").text)
+
+    def test_skill_combines_receipts_before_applying_daily_limit(self):
+        def call(path, body=None):
+            if body is None:
+                return self.client.get(path).json()
+            self.assertEqual(body, {"question": "2026-10-01 北京 专员 住宿"})
+            return self.client.post(path, json=body).json()
+
+        out = expense_check.check("2026-10-01", "北京", "专员", "住宿", ["195.80", "200"], call)
+        self.assertEqual((out["total"], out["limit"], out["over"]), ("395.80", 370, "25.80"))
+        self.assertEqual(out["citation"], "2026-10-01/p1@0")
+
+    def test_skill_rejects_bad_amounts_and_model_mode(self):
+        def call(path):
+            self.assertEqual(path, "/api/health")
+            return {"sample": True, "configured": {"router": True}}
+
+        for amounts in [[], ["-2"], ["NaN"], ["1.001"], ["100"]]:
+            with self.subTest(amounts=amounts), self.assertRaises(ValueError):
+                expense_check.check("2026-10-01", "北京", "专员", "住宿", amounts, call)
 
     def test_across_versions(self):
         trip = self.ask(PLAN)["trip"]
@@ -98,6 +125,18 @@ class WebTests(unittest.TestCase):
             self.assertEqual(out["routing"],"deepseek")
             self.assertEqual(http.call_count,2)
             self.assertIn("tools", json.loads(http.call_args_list[0].args[0].data))
+
+    def test_wrong_planner_does_not_break_follow_up(self):
+        tool = {"function": {"name": "plan_trip", "arguments": {}}}
+        with SqliteSaver.from_conn_string(":memory:") as saver:
+            flow = build(Index(sample()), saver, router_model="mock")
+            settings = {"configurable": {"thread_id": "wrong-route"}}
+            with patch("router.ollama", return_value={"message": {"tool_calls": [tool]}}):
+                for question, expected in [(SINGLE, 350), ("那交通呢？", 105)]:
+                    result = flow.invoke({"question": question}, settings)
+                    self.assertEqual(result["routing"], "rule-fallback")
+                    self.assertEqual(result["evidence"]["amount"], expected)
+                    self.assertTrue(result["verified"])
 
     def test_native_tool_selection_and_fallback(self):
         with SqliteSaver.from_conn_string(":memory:") as saver:

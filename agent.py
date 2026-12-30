@@ -11,7 +11,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from policy import Index, ollama, parse_pdf, sample
-from planner import planner, summarize, TRIP, ISO
+from planner import planner, revise_trip, summarize, TRIP, ISO
 from router import select_tool, deepseek
 
 
@@ -26,6 +26,7 @@ class State(TypedDict, total=False):
     workflow: str
     routing: str
     trip: dict
+    plan_input: str
 
 
 LABELS = {"day":"出差日期（YYYY-MM-DD）", "city":"城市", "role":"职级", "fee":"费用类型"}
@@ -49,9 +50,10 @@ def build(index, saver, model=None, router_model=None):
 
     def dispatch(state):
         q = state["question"].strip()
-        workflow = "plan_trip" if TRIP.search(q) or len(ISO.findall(q)) == 2 else "lookup_limit"
+        revision = revise_trip(q, state.get("trip", {}), choices)
+        workflow = "plan_trip" if revision or TRIP.search(q) or len(ISO.findall(q)) == 2 else "lookup_limit"
         routing = "rules"
-        if router_model and q not in ("/reset", "/help", "帮助", "你好"):
+        if router_model and not revision and q not in ("/reset", "/help", "帮助", "你好"):
             try:
                 selected = select_tool(q, router_model)
                 # 明确的多日查询不能退化成单日限额；工具没有写操作。
@@ -64,11 +66,11 @@ def build(index, saver, model=None, router_model=None):
                 routing = "deepseek" if router_model.startswith("deepseek/") else "ollama"
             except (ValueError, OSError, KeyError, TypeError, IndexError):
                 routing = "rule-fallback"
-        return {"workflow":workflow,"routing":routing,"trip":{},"verified":False,
+        return {"workflow":workflow,"routing":routing,"trip":{},"plan_input":revision or q,"verified":False,
                 "evidence":{}, "answer":"", "mode":""}
 
     def plan(state):
-        trip = plan_graph.invoke({"question":state["question"]})
+        trip = plan_graph.invoke({"question":state["plan_input"]})
         trip.pop("question", None)
         ok = not trip.get("error")
         slots = {"city":trip["city"], "role":trip["role"], "day":trip["start"]} if ok else {}

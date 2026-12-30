@@ -93,6 +93,53 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.ask("那交通呢？",thread_id=p["thread_id"])["evidence"]["amount"],105)
         self.assertFalse(self.ask("/reset",thread_id=p["thread_id"])["trip"])
 
+    def test_revise_trip_across_versions(self):
+        first = self.ask(PLAN)
+        thread = first["thread_id"]
+        # One night at the old rate, two travel days on different policies.
+        second = self.ask("那改成 2 天呢？", thread_id=thread)
+        self.assertEqual(second["trip"]["options"][0]["total"], 350 + 105 + 125)
+        self.assertEqual([x["citation"] for x in second["trip"]["lines"]],
+                         ["2026-01-01/p1@0", "2026-01-01/p2@0", "2026-10-01/p2@0"])
+        for question, expected in [
+            ("那郑州呢？", 370 + 125 + 145),
+            ("换成经理", 380 + 135 + 155),
+            ("改成 2026-10-01", 400 + 155 + 155),
+        ]:
+            with self.subTest(question=question):
+                updated = self.ask(question, thread_id=thread)
+                self.assertEqual(updated["trip"]["options"][0]["total"], expected)
+                self.assertIn(f"合计上限 {expected} 元", updated["answer"])
+        daily = self.ask("那交通呢？", thread_id=thread)
+        self.assertEqual(daily["trip"], {})
+        self.assertEqual(daily["evidence"]["amount"], 155)
+        self.assertFalse(self.ask("改成 3 天", thread_id=thread)["verified"])
+
+    def test_trip_edit_does_not_cross_sessions_or_reset(self):
+        thread = self.ask(PLAN)["thread_id"]
+        self.assertFalse(self.ask("那改成 2 天呢？")["verified"])
+        self.ask("/reset", thread_id=thread)
+        self.assertFalse(self.ask("那改成 2 天呢？", thread_id=thread)["verified"])
+
+    def test_invalid_edits_do_not_show_old_budget(self):
+        for question in ("改成 0 天", "换成32天", "那上海呢？", "改成2026-02-30", "改成郑州 2 天"):
+            with self.subTest(question=question):
+                thread = self.ask(PLAN)["thread_id"]
+                result = self.ask(question, thread_id=thread)
+                self.assertFalse(result["verified"])
+                self.assertEqual(result["trip"], {})
+                self.assertNotIn("1075", result["answer"])
+
+    def test_explicit_edit_uses_local_rules(self):
+        with SqliteSaver.from_conn_string(":memory:") as saver:
+            flow = build(Index(sample()), saver, router_model="mock")
+            settings = {"configurable": {"thread_id": "edit"}}
+            with patch("agent.select_tool", return_value="plan_trip") as select:
+                flow.invoke({"question": PLAN}, settings)
+                result = flow.invoke({"question": "改成1天"}, settings)
+            select.assert_called_once_with(PLAN, "mock")
+            self.assertEqual(result["trip"]["options"][0]["total"], 105)
+
     def test_stream(self):
         response = self.client.post("/api/chat/stream",json={"question":SINGLE})
         self.assertIn("text/event-stream",response.headers["content-type"])

@@ -12,6 +12,30 @@ TRIP = re.compile(r"预算|方案|规划|行程|出差\s*\d+\s*天")
 MAX_DAYS = 31
 
 
+def revise_trip(text, previous, choices):
+    """Only inherit a completed trip for an explicit, single-field edit."""
+    if not previous.get("options"):
+        return None
+    edit = re.fullmatch(r"(?:那(?:改成|换成)?|改成|换成)\s*(.+?)\s*(?:呢)?[?？。]?", text)
+    if not edit:
+        return None
+    value = edit[1].strip()
+    start, city, role, days = (previous[k] for k in ("start", "city", "role", "days"))
+    duration = re.fullmatch(r"(\d+)\s*天", value)
+    if duration:
+        days = duration[1]
+    elif value in choices["city"]:
+        city = value
+    elif value in choices["role"]:
+        role = value
+    elif ISO.fullmatch(value):
+        start = value
+    else:
+        return None
+    # Reuse the normal parser, range checks and daily policy lookup.
+    return f"{start} {city} {role} {days}天 预算"
+
+
 class Trip(TypedDict, total=False):
     question: str
     city: str

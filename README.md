@@ -8,6 +8,15 @@
 
 ![行程簿网页版，北京三天差旅预算与逐日费用明细](preview.png)
 
+## [在线对话](https://halcyon0804-ai.netlify.app/travel/)
+
+可以试问“我是经理，九月底最后一天去武汉待四天，怎么算预算？”，随后问“只住一晚呢？”或“十月一日那晚花了 466.50 元，超了多少？”。
+
+- [云端函数](netlify/travel.mjs) 使用 OpenAI SDK 和 Netlify AI Gateway 调用 GPT-4.1 mini，先解析自然语言和上下文，完成核算后再解释结果。页面只回传最近四轮问答和当前查询条件，新建会话即可清空。请使用虚构信息。
+- [在线核算](netlify/rules.mjs) 使用从 `policy.sample()` 导出的 24 条示例记录，按城市、职级、日期和费用类型核对条款。预算按天汇总，超额按分计算。没有有效条款时返回待补充条件。在线版不使用个人电脑、数据库或本地模型服务。
+- [本地 Python 服务](server.py) 支持完整 LangGraph 工作流、SQLite 会话存储、PDF 导入与向量检索。两种入口的职责不同，文末的检索评测针对本地样例。
+- 在线函数的依赖可在 `netlify` 目录执行 `npm.cmd ci` 安装，使用 Node.js 22 执行 `node test-rules.mjs` 可离线验证金额、日期及边界。公开版使用 `/travel/` 页面和 `/api/travel` 同源接口，限制请求频率，凭据仅保存在服务端。
+
 ## 本地运行
 
 建议 Python 3.11。在虚拟环境中运行以下命令，PowerShell 和常见终端均可使用。

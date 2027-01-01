@@ -4,7 +4,7 @@ const titleOf = r => r.slots.city + (r.trip.options ? "差旅预算" : r.slots.f
 
 Vue.createApp({
   data: () => ({
-    thread:null, busy:false, history:[], question:"", selected:-1, progress:"",
+    cloud:location.pathname.startsWith('/travel/'), thread:null, busy:false, history:[], question:"", selected:-1, progress:"",
     option:0, copyStatus:"",
     examples:[
       ["跨月预算","2026-09-30 去北京出差 3 天，专员预算多少？"],
@@ -32,7 +32,7 @@ Vue.createApp({
       return start + (last && last!==start ? " 至 " + last : "");
     }
   },
-  mounted(){this.ask(this.examples[0][1])},
+  mounted(){if(!this.cloud)this.ask(this.examples[0][1])},
   methods:{
     money,shortDate,titleOf,
     adjustment(trip){
@@ -73,8 +73,35 @@ Vue.createApp({
     submitKey(e){if(!e.isComposing){e.preventDefault();this.ask(this.question)}},
     clear(){this.history=[];this.thread=null;this.select(-1);this.question="";this.$refs.input.focus()},
     scroll(){this.$nextTick(()=>{this.$refs.feed.scrollTop=this.$refs.feed.scrollHeight})},
+    async askModel(message){
+      const history=this.history.filter(turn=>turn.r).slice(-4)
+        .map(turn=>({q:turn.q,a:turn.r.answer.slice(0,400)}))
+      this.busy=true
+      this.question=""
+      this.progress="正在理解问题并核对制度"
+      this.history.push({q:message})
+      const row=this.history.at(-1)
+      this.scroll()
+      try{
+        const res=await fetch('/api/travel',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({message,history,state:this.thread}),signal:AbortSignal.timeout(38500)
+        })
+        if(res.status===429)throw new RangeError()
+        if(!res.ok)throw new Error()
+        const result=await res.json()
+        if(result.engine!=='llm'||!result.answer)throw new Error()
+        this.thread=result.state
+        row.r=result
+        this.select(this.history.length-1)
+      }catch(e){
+        row.error=e instanceof RangeError?'当前请求过多或模型额度不足，请稍后再试。':'模型暂时不可用，请稍后重试。'
+        this.question=message
+      }finally{this.busy=false;this.scroll()}
+    },
     async ask(text){
       if(this.busy||!text.trim())return;
+      if(this.cloud)return this.askModel(text.trim())
       const body={question:text.trim()};
       if(this.thread)body.thread_id=this.thread;
       this.busy=true;

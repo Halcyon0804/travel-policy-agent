@@ -11,3 +11,5 @@ __pycache__/
 .DS_Store
 *.pdf
 .local/
+node_modules/
+.netlify/
